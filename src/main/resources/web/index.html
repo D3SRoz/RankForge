@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RankForge editor</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main id="message" class="message"><p>Loading ranks…</p></main>
+
+  <div id="app" hidden>
+    <header>
+      <strong class="brand">RankForge</strong>
+      <nav>
+        <button type="button" id="tab-ranks">Ranks</button>
+        <button type="button" id="tab-players">Players</button>
+      </nav>
+      <span id="session" class="muted"></span>
+    </header>
+
+    <div id="ranks-view" class="ranks-view">
+      <aside>
+        <ul id="rank-list"></ul>
+        <form id="new-rank">
+          <label for="new-rank-id">New rank ID</label>
+          <div class="row">
+            <input id="new-rank-id" placeholder="builder" maxlength="32" autocomplete="off" spellcheck="false">
+            <button type="submit">Add</button>
+          </div>
+          <p id="new-rank-error" class="error" role="alert"></p>
+        </form>
+      </aside>
+      <main id="rank-editor"></main>
+    </div>
+
+    <main id="players-view" class="players-view" hidden>
+      <input id="player-search" type="search" placeholder="Search players" aria-label="Search players">
+      <div id="player-list"></div>
+    </main>
+
+    <footer id="save-bar" hidden>
+      <span id="save-status" role="status">You have unsaved changes</span>
+      <button type="button" id="discard">Discard</button>
+      <button type="button" id="save" class="primary">Save to server</button>
+    </footer>
+  </div>
+  <datalist id="known-permissions"></datalist>
+  <datalist id="known-icons"></datalist>
+</body>
+</html>

@@ -1,0 +1,15 @@
+name: RankForge
+version: '${version}'
+main: dev.rankforge.RankForgePlugin
+api-version: '1.21'
+softdepend: [Vault]
+description: Ranks with in-game menus and a web permission editor.
+commands:
+  rank:
+    description: Open the rank menu or manage ranks.
+    usage: /rank help
+    aliases: [ranks]
+permissions:
+  rankforge.admin:
+    description: Manage every rank and permission, in game and on the web.
+    default: op

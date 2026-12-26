@@ -1,0 +1,24 @@
+# Web permission editor, opened with /rank web
+web:
+  enabled: true
+  port: 8765
+  # 127.0.0.1 = links only open on the machine running the server.
+  # 0.0.0.0   = links open from anywhere that can reach the port.
+  bind-address: 127.0.0.1
+  # The address put in links. Leave empty to use http://localhost:<port>
+  # Examples: http://play.example.com:8765   https://ranks.example.com
+  public-url: ''
+  # How long a link works for.
+  link-minutes: 30
+
+chat:
+  # Set to false if another plugin formats chat.
+  enabled: true
+  # MiniMessage format. Placeholders: <prefix> <name> <message>
+  format: '<prefix><name><gray>:</gray> <message>'
+
+# Show prefixes in the tab list.
+tab-list: true
+# Show prefixes above heads and sort the tab list by weight.
+# Set to false if another plugin manages scoreboard teams.
+name-tags: true
