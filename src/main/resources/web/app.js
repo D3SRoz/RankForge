@@ -17,7 +17,7 @@ let token = location.hash.slice(1);
 let state;        // What the server last sent.
 let ranks;        // The edited copy of the ranks.
 let defaultRank;
-let assignments;  // Player ID -> rank, only for changed players.
+let assignments;  // Player ID -> {rank, length, reason}, only for changed players.
 let selected;
 let descriptions; // Known permission -> description.
 
@@ -161,7 +161,7 @@ function deleteButton(rank) {
     }
     ranks = ranks.filter(r => r !== rank);
     ranks.forEach(r => { r.parents = r.parents.filter(p => p !== rank.id); });
-    for (const [player, id] of Object.entries(assignments)) if (id === rank.id) delete assignments[player];
+    for (const [player, change] of Object.entries(assignments)) if (change.rank === rank.id) delete assignments[player];
     selected = defaultRank;
     render();
   });
@@ -267,21 +267,62 @@ $('new-rank').addEventListener('submit', event => {
 function renderPlayers() {
   const query = $('player-search').value.trim().toLowerCase();
   const shown = state.players.filter(p => p.name.toLowerCase().includes(query));
-  const rows = shown.slice(0, MAX_SHOWN).map(player => {
-    const saved = ranks.some(r => r.id === player.rank) ? player.rank : '';
-    const select = el('select', { 'aria-label': `Rank for ${player.name}`, onchange: e => {
-      if (e.target.value === player.rank) delete assignments[player.id];
-      else assignments[player.id] = e.target.value;
-      changed();
-    } }, el('option', { value: '' }, `Default (${defaultRank})`), ...ranks.map(r => el('option', { value: r.id }, plain(r.name))));
-    select.value = assignments[player.id] ?? saved;
-    return el('div', { className: 'player' }, el('span', {}, player.name), select);
-  });
+  const rows = shown.slice(0, MAX_SHOWN).map(playerRow);
   if (!rows.length) rows.push(el('p', { className: 'empty' }, state.players.length ? 'No players match.' : 'Players show up here once they have joined.'));
   if (shown.length > MAX_SHOWN) rows.push(el('p', { className: 'empty' }, `Showing ${MAX_SHOWN} of ${shown.length}. Search to narrow it down.`));
   $('player-list').replaceChildren(...rows);
 }
 
+/** What is left of a timed rank, such as 29d23h59m, so editing the reason alone keeps the time. */
+function timeLeft(until) {
+  if (!until) return "";
+  const minutes = Math.max(1, Math.ceil((until - Date.now()) / 60000));
+  return [[Math.floor(minutes / 1440), "d"], [Math.floor(minutes / 60) % 24, "h"], [minutes % 60, "m"]]
+    .filter(([amount]) => amount).map(part => part.join("")).join("");
+}
+
+function playerRow(player) {
+  const saved = ranks.some(r => r.id === player.rank) ? player.rank : '';
+  const change = assignments[player.id];
+  const row = el('div', { className: 'player' });
+  const redraw = () => {
+    const next = playerRow(player);
+    row.replaceWith(next);
+    next.querySelector('select').focus();
+    changed();
+  };
+
+  const select = el('select', { 'aria-label': `Rank for ${player.name}`, onchange: e => {
+    if (e.target.value === saved) delete assignments[player.id];
+    else assignments[player.id] = { length: '', reason: '', ...change, rank: e.target.value };
+    redraw();
+  } }, el('option', { value: '' }, `Default (${defaultRank})`), ...ranks.map(r => el('option', { value: r.id }, plain(r.name))));
+  select.value = change ? change.rank : saved;
+
+  const about = [];
+  if (saved && !change) {
+    if (player.until) about.push(`Ends ${new Date(player.until).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`);
+    if (player.reason) about.push(`${player.reason} (by ${player.by})`);
+  }
+  row.append(el('div', { className: 'who' }, player.name, ...(about.length ? [el('span', { className: 'description' }, about.join(' · '))] : [])));
+  if (saved && !change) {
+    row.append(el('button', { type: 'button', 'aria-label': `Change time or reason for ${player.name}`, onclick: () => {
+      assignments[player.id] = { rank: saved, length: timeLeft(player.until), reason: player.reason };
+      redraw();
+    } }, 'Time or reason'));
+  }
+  row.append(select);
+  if (change && change.rank) {
+    row.append(el('div', { className: 'grant' },
+      field('Lasts for', { value: change.length, list: 'lengths', placeholder: 'Permanent, or 30d', oninput: e => {
+        change.length = e.target.value.trim(); changed();
+      } }),
+      field('Reason', { value: change.reason, list: 'reasons', maxLength: 100, placeholder: 'Promotion or demotion', oninput: e => {
+        change.reason = e.target.value; changed();
+      } })));
+  }
+  return row;
+}
 $('player-search').addEventListener('input', renderPlayers);
 
 function showTab(name) {

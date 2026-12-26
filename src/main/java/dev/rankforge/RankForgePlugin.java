@@ -37,18 +37,19 @@ public class RankForgePlugin extends JavaPlugin {
         store.onChange(players::refreshAll);
         ChatPrompt prompt = new ChatPrompt(this);
         web = new WebEditor(this, store, players);
-        Menus menus = new Menus(store, prompt, web);
+        Menus menus = new Menus(store, players, prompt, web);
 
         Bukkit.getPluginManager().registerEvents(players, this);
         Bukkit.getPluginManager().registerEvents(prompt, this);
         Bukkit.getPluginManager().registerEvents(new Menu.Clicks(), this);
-        RankCommand command = new RankCommand(this, store, menus, web);
+        RankCommand command = new RankCommand(this, store, players, menus, web);
         getCommand("rank").setExecutor(command);
         getCommand("rank").setTabCompleter(command);
 
         web.start();
         Bukkit.getOnlinePlayers().forEach(p -> store.seen(p.getUniqueId(), p.getName()));
         players.refreshAll();
+        Bukkit.getScheduler().runTaskTimer(this, players::expire, 20, 20);
         // VaultHook uses Vault classes, so it must not be touched when Vault is missing.
         if (Bukkit.getPluginManager().getPlugin("Vault") != null) {
             VaultHook.register(this, store, players);

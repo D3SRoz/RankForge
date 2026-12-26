@@ -6,7 +6,7 @@ Needs Paper 1.21.4 or a later 1.21 version, and Java 21. It does not run on Spig
 
 ## Install
 
-1. Copy `build/libs/RankForge-1.1.0.jar` into your server's `plugins` folder.
+1. Copy `build/libs/RankForge-1.2.0.jar` into your server's `plugins` folder.
 2. Remove any other permissions plugin, such as LuckPerms. Two at once will conflict.
 3. Restart the server, then run `/rank` as an operator.
 
@@ -21,8 +21,8 @@ Everything here needs `rankforge.admin`, which operators have. Other players who
 | `/rank` | Opens the menu |
 | `/rank web` | Gives you a private link to the web editor |
 | `/rank web close` | Stops every web link working |
-| `/rank set <player> <rank>` | Changes a player's rank, online or offline |
-| `/rank info <player>` | Shows a player's rank |
+| `/rank set <player> <rank> [time] [reason]` | Changes a player's rank, online or offline |
+| `/rank info <player>` | Shows a player's rank, when it ends and why they have it |
 | `/rank list` | Lists ranks |
 | `/rank create <id>` | Creates a rank |
 | `/rank delete <rank>` | Deletes a rank; its players move to the default |
@@ -30,6 +30,20 @@ Everything here needs `rankforge.admin`, which operators have. Other players who
 | `/rank deny <rank> <permission>` | Denies a permission |
 | `/rank unset <rank> <permission>` | Removes a permission |
 | `/rank reload` | Re-reads all files |
+
+## Timed ranks and reasons
+
+You can set a time and a reason in the menu, the web editor or the command:
+
+```
+/rank set Steve vip 30d Promotion
+/rank set Steve default 7d Broke the rules
+```
+
+- Times look like `30m`, `12h`, `7d`, `2w`, `1mo` or `1y`, and can be combined: `1w12h`. Leave it out for a permanent rank.
+- When a timed rank ends, the player goes back to the rank they had before. A permanent rank replaces everything.
+- If you give no reason, it is filled in as Promotion or Demotion by comparing weights.
+- Players see their new rank, how long it lasts and the reason in chat, so keep private notes out of it.
 
 ## Opening the web editor from another computer
 
@@ -68,7 +82,8 @@ shop and chat plugins that support Vault can use your ranks. The server log says
 - Prefixes are passed on with `&` colour codes. There are no suffixes.
 - Each player has one rank, so a shop that adds a rank replaces the old one. It never lowers a player: an admin who
   buys VIP stays an admin.
-- A shop that removes a rank puts the player back on the default rank.
+- Ranks given by a shop are permanent. A shop that removes a rank puts the player back on the default rank, or on the
+  one they had before if it was a timed rank.
 - Shops can sell ranks, but not single permissions for one player.
 - If another plugin formats chat, set `chat.enabled` to `false` in `config.yml`.
 

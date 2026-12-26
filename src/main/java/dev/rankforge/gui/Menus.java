@@ -2,10 +2,14 @@ package dev.rankforge.gui;
 
 import static net.kyori.adventure.text.Component.text;
 
+import dev.rankforge.Durations;
+import dev.rankforge.PlayerService;
 import dev.rankforge.Rank;
 import dev.rankforge.RankStore;
 import dev.rankforge.Text;
 import dev.rankforge.web.WebEditor;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -25,12 +29,18 @@ public final class Menus {
     private static final int BACK = 45;
     private static final int ADD = 53;
 
+    /** Suggested reasons for giving a rank. */
+    public static final List<String> REASONS = List.of("Promotion", "Demotion", "Purchase", "Event reward");
+    private static final List<String> LENGTHS = List.of("permanent", "1h", "1d", "7d", "30d", "90d");
+
     private final RankStore store;
+    private final PlayerService service;
     private final ChatPrompt prompt;
     private final WebEditor web;
 
-    public Menus(RankStore store, ChatPrompt prompt, WebEditor web) {
+    public Menus(RankStore store, PlayerService service, ChatPrompt prompt, WebEditor web) {
         this.store = store;
+        this.service = service;
         this.prompt = prompt;
         this.web = web;
     }
@@ -100,10 +110,7 @@ public final class Menus {
                 });
         menu.button(12, Menu.item(Material.ANVIL, text("Weight: " + rank.weight(), NamedTextColor.GOLD),
                 Text.info("Heavier ranks are listed first"),
-                hint("Left-click +1, right-click -1"), hint("Hold shift for 10")), c -> {
-                    int step = c.isShiftClick() ? 10 : 1;
-                    edit(viewer, id, r -> r.weight(r.weight() + (c.isRightClick() ? -step : step)));
-                });
+                hint("Click to type a number")), c -> askWeight(viewer, id));
         menu.button(14, Menu.item(Material.TRIPWIRE_HOOK, text("Permissions", NamedTextColor.GOLD),
                 Text.info(rank.permissions.size() + " set"), hint("Click to edit")), c -> permissions(viewer, id, 0));
         menu.button(15, Menu.item(Material.CHAIN_COMMAND_BLOCK, text("Inherits from", NamedTextColor.GOLD),
@@ -121,6 +128,18 @@ public final class Menus {
             menu.button(35, Menu.item(Material.TNT, text("Delete rank", NamedTextColor.RED)), c -> confirmDelete(viewer, id));
         }
         menu.open(viewer);
+    }
+
+    private void askWeight(Player viewer, String id) {
+        prompt.ask(viewer, "What should the weight be? Type a number from 0 to " + Rank.MAX_WEIGHT + ".", input -> {
+            // Five digits at most, so this can't overflow.
+            if (!input.matches("\\d{1,5}") || Integer.parseInt(input) > Rank.MAX_WEIGHT) {
+                viewer.sendMessage(Text.bad("That isn't a whole number from 0 to " + Rank.MAX_WEIGHT + "."));
+                rank(viewer, id);
+                return;
+            }
+            edit(viewer, id, r -> r.weight(Integer.parseInt(input)));
+        }, () -> rank(viewer, id));
     }
 
     private void confirmDelete(Player viewer, String id) {
@@ -218,28 +237,108 @@ public final class Menus {
                 .sorted(Comparator.comparing(Player::getName, String.CASE_INSENSITIVE_ORDER)).toList();
         menu.page(online, page, (slot, player) -> {
             ItemStack head = Menu.item(Material.PLAYER_HEAD, text(player.getName(), NamedTextColor.WHITE),
-                    Text.parse(store.rankOf(player.getUniqueId()).displayName), hint("Click to change rank"));
+                    describe(player.getUniqueId()));
             head.editMeta(SkullMeta.class, meta -> meta.setOwningPlayer(player));
             menu.button(slot, head, c -> pickRank(viewer, player.getUniqueId(), player.getName(), 0));
         }, p -> players(viewer, p));
         menu.button(BACK, back(), c -> main(viewer));
         menu.button(ADD, Menu.item(Material.BOOK, text("Someone offline?", NamedTextColor.YELLOW),
-                Text.info("Use /rank set <player> <rank>"), Text.info("or the web editor")), c -> {});
+                Text.info("Use /rank set <player> <rank> [time] [reason]"), Text.info("or the web editor")), c -> {});
         menu.open(viewer);
+    }
+
+    /** Item lore showing a player's rank, how long is left and why they have it. */
+    private Component[] describe(UUID player) {
+        List<Component> lines = new ArrayList<>();
+        lines.add(Text.parse(store.rankOf(player).displayName).colorIfAbsent(NamedTextColor.WHITE));
+        RankStore.PlayerEntry entry = store.player(player);
+        RankStore.Grant grant = entry == null ? null : entry.grant();
+        if (grant != null && grant.temporary()) {
+            lines.add(Text.info("Ends in " + Durations.format(grant.left())));
+        }
+        if (grant != null && !grant.reason().isEmpty()) {
+            lines.add(Text.info("Reason: " + grant.reason()));
+        }
+        lines.add(hint("Click to change rank"));
+        return lines.toArray(Component[]::new);
+    }
+
+    /** The choices made so far on the screen for giving a rank. */
+    private record Choice(UUID player, String name, String rank, Duration length, String reason) {
+        Choice length(Duration value) {
+            return new Choice(player, name, rank, value, reason);
+        }
+
+        Choice reason(String value) {
+            return new Choice(player, name, rank, length, value);
+        }
+    }
+
+    private void giveRank(Player viewer, Choice choice) {
+        Rank rank = store.rank(choice.rank());
+        if (rank == null) {
+            pickRank(viewer, choice.player(), choice.name(), 0);
+            return;
+        }
+        Menu menu = new Menu(5, text("Give " + rank.id + " to " + choice.name()));
+        String length = choice.length().isZero() ? "Permanent" : Durations.format(choice.length());
+
+        menu.button(9, Menu.item(Material.CLOCK, text("How long?", NamedTextColor.GOLD), Text.info(length)), c -> {});
+        boolean listed = false;
+        for (int i = 0; i < LENGTHS.size(); i++) {
+            Duration option = Durations.parse(LENGTHS.get(i));
+            boolean on = option.equals(choice.length());
+            listed |= on;
+            menu.button(10 + i, option(option.isZero() ? "Permanent" : Durations.format(option), on),
+                    c -> giveRank(viewer, choice.length(option)));
+        }
+        menu.button(16, option(listed ? "Other time..." : "Other: " + length, !listed), c ->
+                prompt.ask(viewer, "How long should it last? " + Durations.HELP, input -> {
+                    Duration typed = Durations.parse(input);
+                    if (typed == null) {
+                        viewer.sendMessage(Text.bad("That isn't a length of time. " + Durations.HELP));
+                    }
+                    giveRank(viewer, typed == null ? choice : choice.length(typed));
+                }, () -> giveRank(viewer, choice)));
+
+        menu.button(18, Menu.item(Material.WRITABLE_BOOK, text("Why?", NamedTextColor.GOLD), Text.info(choice.reason())), c -> {});
+        for (int i = 0; i < REASONS.size(); i++) {
+            String option = REASONS.get(i);
+            menu.button(19 + i, option(option, option.equals(choice.reason())), c -> giveRank(viewer, choice.reason(option)));
+        }
+        boolean custom = !REASONS.contains(choice.reason());
+        menu.button(19 + REASONS.size(), option(custom ? "Other: " + choice.reason() : "Other reason...", custom), c ->
+                prompt.ask(viewer, "What's the reason?", input -> {
+                    boolean ok = !input.isEmpty() && input.length() <= RankStore.MAX_REASON;
+                    if (!ok) {
+                        viewer.sendMessage(Text.bad("Use between 1 and " + RankStore.MAX_REASON + " characters."));
+                    }
+                    giveRank(viewer, ok ? choice.reason(input) : choice);
+                }, () -> giveRank(viewer, choice)));
+
+        menu.button(36, back(), c -> pickRank(viewer, choice.player(), choice.name(), 0));
+        menu.button(40, Menu.item(Material.EMERALD_BLOCK, text("Give rank", NamedTextColor.GREEN),
+                Text.info(choice.name() + ": " + rank.id), Text.info(length), Text.info("Reason: " + choice.reason())), c -> {
+                    if (store.rank(rank.id) != null) {
+                        service.grant(choice.player(), choice.name(), rank.id, choice.length(), choice.reason(), viewer.getName());
+                        viewer.sendMessage(Text.good(choice.name() + " is now " + rank.id + "."));
+                    }
+                    players(viewer, 0);
+                });
+        menu.open(viewer);
+    }
+
+    private static ItemStack option(String label, boolean on) {
+        return Menu.item(on ? Material.LIME_DYE : Material.GRAY_DYE,
+                text(label, on ? NamedTextColor.GREEN : NamedTextColor.WHITE), on ? Text.good("Selected") : hint("Click to choose"));
     }
 
     private void pickRank(Player viewer, UUID player, String name, int page) {
         Menu menu = new Menu(6, text("Rank for " + name));
         Rank current = store.rankOf(player);
         menu.page(store.ranks(), page, (slot, rank) -> menu.button(slot, icon(rank,
-                rank == current ? text("Current rank", NamedTextColor.GREEN) : hint("Click to choose")), c -> {
-                    if (store.rank(rank.id) != null) {
-                        store.assign(player, name, rank.id);
-                        store.commit();
-                        viewer.sendMessage(Text.good(name + " is now " + rank.id + "."));
-                    }
-                    players(viewer, 0);
-                }), p -> pickRank(viewer, player, name, p));
+                rank == current ? text("Current rank", NamedTextColor.GREEN) : hint("Click to choose")), c ->
+                giveRank(viewer, new Choice(player, name, rank.id, Duration.ZERO, service.usualReason(player, rank)))), p -> pickRank(viewer, player, name, p));
         menu.button(BACK, back(), c -> players(viewer, 0));
         menu.open(viewer);
     }

@@ -2,6 +2,7 @@ package dev.rankforge;
 
 import io.papermc.paper.chat.ChatRenderer;
 import io.papermc.paper.event.player.AsyncChatEvent;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -48,6 +49,48 @@ public final class PlayerService implements Listener {
             removeTeams();
         }
         Bukkit.getOnlinePlayers().forEach(p -> refresh(p, registered));
+    }
+
+    /** Gives a player a rank, saves it, and tells them. A blank reason is filled in for you. */
+    public void grant(UUID id, String name, String rank, Duration length, String reason, String by) {
+        store.grant(id, name, rank, length, reason.isBlank() ? usualReason(id, store.rank(rank)) : reason.trim(), by);
+        store.commit();
+        announce(id);
+    }
+
+    /** Promotion or Demotion, going by weight. */
+    public String usualReason(UUID id, Rank rank) {
+        int change = Integer.compare(rank.weight(), store.rankOf(id).weight());
+        return change > 0 ? "Promotion" : change < 0 ? "Demotion" : "Rank change";
+    }
+
+    /** Logs a player's new rank and tells them about it if they are online. */
+    public void announce(UUID id) {
+        RankStore.PlayerEntry entry = store.player(id);
+        RankStore.Grant grant = entry.grant();
+        String details = grant == null ? "." : (grant.temporary() ? " for " + Durations.format(grant.left().plusMillis(999)) : "")
+                + ". Reason: " + grant.reason();
+        plugin.getLogger().info(entry.name() + " is now " + store.rankOf(id).id + details
+                + (grant == null ? "" : " (by " + grant.by() + ")"));
+        Player online = Bukkit.getPlayer(id);
+        if (online != null) {
+            online.sendMessage(Text.info("You are now ").append(Text.parse(store.rankOf(id).displayName))
+                    .append(Text.info(details)));
+        }
+    }
+
+    /** Runs every second. */
+    public void expire() {
+        store.expire(System.currentTimeMillis()).forEach((id, lost) -> {
+            Rank now = store.rankOf(id);
+            plugin.getLogger().info(store.player(id).name() + "'s " + lost + " rank ended; they are now " + now.id);
+            Player online = Bukkit.getPlayer(id);
+            if (online != null) {
+                online.sendMessage(Text.info("Your ").append(Text.parse(store.rank(lost).displayName))
+                        .append(Text.info(" rank has ended. You are now "))
+                        .append(Text.parse(now.displayName)).append(Text.info(".")));
+            }
+        });
     }
 
     /** The latest rank data. Safe from any thread. */

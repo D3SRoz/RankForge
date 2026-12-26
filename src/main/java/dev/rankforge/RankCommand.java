@@ -2,7 +2,9 @@ package dev.rankforge;
 
 import dev.rankforge.gui.Menus;
 import dev.rankforge.web.WebEditor;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -23,7 +25,7 @@ public final class RankCommand implements TabExecutor {
             "/rank - open the menu",
             "/rank web - get a link to the web editor",
             "/rank web close - stop every web link working",
-            "/rank set <player> <rank>",
+            "/rank set <player> <rank> [time] [reason] - for example: /rank set Steve vip 30d Promotion",
             "/rank info <player>",
             "/rank list",
             "/rank create <id>",
@@ -35,12 +37,15 @@ public final class RankCommand implements TabExecutor {
 
     private final RankForgePlugin plugin;
     private final RankStore store;
+    private final PlayerService players;
     private final Menus menus;
     private final WebEditor web;
 
-    public RankCommand(RankForgePlugin plugin, RankStore store, Menus menus, WebEditor web) {
+    public RankCommand(RankForgePlugin plugin, RankStore store, PlayerService players, Menus menus,
+                       WebEditor web) {
         this.plugin = plugin;
         this.store = store;
+        this.players = players;
         this.menus = menus;
         this.web = web;
     }
@@ -108,17 +113,31 @@ public final class RankCommand implements TabExecutor {
                 }
             }
             case "set" -> {
-                if (args.length != 3) {
+                if (args.length < 3) {
                     help(sender);
                     return true;
                 }
                 UUID id = findPlayer(sender, args[1]);
                 Rank rank = id == null ? null : find(sender, args[2]);
                 if (rank != null) {
+                    int reasonStart = 3;
+                    Duration length = Duration.ZERO;
+                    if (args.length > 3 && Durations.parse(args[3]) != null) {
+                        length = Durations.parse(args[3]);
+                        reasonStart = 4;
+                    } else if (args.length > 3 && Character.isDigit(args[3].charAt(0))) {
+                        sender.sendMessage(Text.bad(args[3] + " isn't a length of time. " + Durations.HELP));
+                        return true;
+                    }
+                    String reason = String.join(" ", Arrays.copyOfRange(args, reasonStart, args.length));
+                    if (reason.length() > RankStore.MAX_REASON) {
+                        sender.sendMessage(Text.bad("Keep the reason under " + RankStore.MAX_REASON + " characters."));
+                        return true;
+                    }
                     String playerName = store.player(id) != null ? store.player(id).name() : args[1];
-                    store.assign(id, playerName, rank.id);
-                    store.commit();
+                    players.grant(id, playerName, rank.id, length, reason, sender.getName());
                     sender.sendMessage(Text.good(playerName + " is now ").append(name(rank)));
+                    describe(sender, store.player(id));
                 }
             }
             case "info" -> {
@@ -129,6 +148,7 @@ public final class RankCommand implements TabExecutor {
                 UUID id = findPlayer(sender, args[1]);
                 if (id != null) {
                     sender.sendMessage(Text.info(args[1] + ": ").append(name(store.rankOf(id))));
+                    describe(sender, store.player(id));
                 }
             }
             case "allow", "deny", "unset" -> {
@@ -157,6 +177,20 @@ public final class RankCommand implements TabExecutor {
             default -> help(sender);
         }
         return true;
+    }
+
+    private void describe(CommandSender sender, RankStore.PlayerEntry player) {
+        RankStore.Grant grant = player == null ? null : player.grant();
+        if (grant == null) {
+            return;
+        }
+        if (grant.temporary()) {
+            Rank next = player.grants().size() > 1 ? store.rank(player.grants().get(1).rank()) : store.defaultRank();
+            sender.sendMessage(Text.info("Ends in " + Durations.format(grant.left()) + ", then back to ").append(name(next)));
+        }
+        if (!grant.reason().isEmpty()) {
+            sender.sendMessage(Text.info("Reason: " + grant.reason() + " (by " + grant.by() + ")"));
+        }
     }
 
     /** Creates a rank, or returns why it can't. */
@@ -236,6 +270,11 @@ public final class RankCommand implements TabExecutor {
                 }
                 default -> { }
             }
+        }
+        if (action.equals("set") && args.length == 4) {
+            options.addAll(List.of("permanent", "1h", "1d", "7d", "30d", "90d"));
+        } else if (action.equals("set") && args.length == 5) {
+            options.addAll(Menus.REASONS);
         }
         String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
         return options.stream().filter(o -> o.toLowerCase(Locale.ROOT).startsWith(typed)).sorted().toList();

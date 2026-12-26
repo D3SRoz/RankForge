@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
-import org.bukkit.event.inventory.ClickType;
 import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
 import org.junit.jupiter.api.AfterEach;
@@ -28,6 +27,7 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 /** Runs the whole plugin, web server included, on a simulated server. */
+@SuppressWarnings({"deprecation", "removal"})
 class PluginTest {
     private ServerMock server;
     private RankForgePlugin plugin;
@@ -40,6 +40,10 @@ class PluginTest {
         server.getPluginManager().addPermission(new Permission("ess.home", PermissionDefault.FALSE));
         plugin = MockBukkit.load(RankForgePlugin.class);
         steve = server.addPlayer("Steve");
+        // Any free port, so a real server on this computer doesn't get in the way.
+        plugin.web().stop();
+        plugin.getConfig().set("web.port", 0);
+        plugin.web().start();
     }
 
     @AfterEach
@@ -86,18 +90,100 @@ class PluginTest {
         steve.simulateInventoryClick(11);
         // Heaviest first, so the third entry is vip.
         steve.simulateInventoryClick(2);
-        steve.simulateInventoryClick(steve.getOpenInventory(), ClickType.SHIFT_LEFT, 12);
-        assertEquals(110, rank("vip").weight());
+        steve.simulateInventoryClick(12);
+        type("lots");
+        assertEquals(100, rank("vip").weight());
+        steve.simulateInventoryClick(12);
+        type("750");
+        assertEquals(750, rank("vip").weight());
 
         steve.simulateInventoryClick(14);
         steve.simulateInventoryClick(53);
-        steve.chat("-ess.fly");
-        server.getScheduler().waitAsyncEventsFinished();
-        server.getScheduler().performTicks(2);
+        type("-ess.fly");
         assertEquals(false, rank("vip").permissions.get("ess.fly"));
         steve.simulateInventoryClick(0);
         assertEquals(true, rank("vip").permissions.get("ess.fly"));
         assertEquals(Material.LIME_CONCRETE, steve.getOpenInventory().getTopInventory().getItem(0).getType());
+    }
+
+    private void type(String message) {
+        steve.chat(message);
+        server.getScheduler().waitAsyncEventsFinished();
+        server.getScheduler().performTicks(2);
+    }
+
+    private RankStore.PlayerEntry entry() {
+        return plugin.store().player(steve.getUniqueId());
+    }
+
+    @Test
+    void menuGivesTimedRankWithReason() {
+        steve.setOp(true);
+        steve.performCommand("rank");
+        steve.simulateInventoryClick(13);
+        steve.simulateInventoryClick(0);
+        steve.simulateInventoryClick(2);
+        // Custom time, then a suggested reason, then confirm.
+        steve.simulateInventoryClick(16);
+        type("2w");
+        steve.simulateInventoryClick(21);
+        steve.simulateInventoryClick(40);
+        assertEquals("vip", entry().rank());
+        assertEquals("Purchase", entry().grant().reason());
+        assertEquals("Steve", entry().grant().by());
+        assertEquals(13, entry().grant().left().toDays());
+    }
+
+    @Test
+    void timedRanksEndAndGiveBackTheOldOne() throws Exception {
+        server.executeConsole("rank", "set", "Steve", "vip");
+        assertEquals("Promotion", entry().grant().reason());
+        server.executeConsole("rank", "set", "Steve", "default", "7d", "Broke", "the", "rules");
+        assertEquals("Broke the rules", entry().grant().reason());
+        server.executeConsole("rank", "set", "Steve", "admin", "1h");
+        assertTrue(steve.hasPermission(RankForgePlugin.ADMIN));
+        server.executeConsole("rank", "set", "Steve", "mod", "5x");
+        assertEquals("admin", entry().rank());
+
+        plugin.reload();
+        long now = System.currentTimeMillis();
+        plugin.store().expire(now);
+        assertEquals("admin", entry().rank());
+        plugin.store().expire(now + Durations.parse("2h").toMillis());
+        assertEquals("default", entry().rank());
+        assertFalse(steve.hasPermission(RankForgePlugin.ADMIN));
+        plugin.store().expire(now + Durations.parse("8d").toMillis());
+        assertEquals("vip", entry().rank());
+    }
+
+    @Test
+    void timedRankEndsByItself() throws Exception {
+        server.executeConsole("rank", "set", "Steve", "vip", "1s");
+        assertEquals("vip", entry().rank());
+        Thread.sleep(1100);
+        server.getScheduler().performTicks(25);
+        assertEquals(null, entry().rank());
+    }
+
+    @Test
+    void readsPlayersSavedByOlderVersions() throws Exception {
+        plugin.reload();
+        Files.writeString(plugin.getDataFolder().toPath().resolve("players.yml"),
+                steve.getUniqueId() + ":\n  name: Steve\n  rank: vip\n");
+        plugin.reload();
+        assertEquals("vip", entry().rank());
+        assertFalse(entry().grant().temporary());
+    }
+
+    @Test
+    void durationsReadAndWrite() {
+        assertEquals(java.time.Duration.ofHours(180), Durations.parse("1w 12h"));
+        assertEquals(java.time.Duration.ZERO, Durations.parse("Permanent"));
+        for (String bad : new String[] {"5", "d", "0d", "-1d", "7dd", "99999y", "soon"}) {
+            assertEquals(null, Durations.parse(bad), bad);
+        }
+        assertEquals("7 days 12 hours", Durations.format(Durations.parse("180h")));
+        assertEquals("1 day", Durations.format(Durations.parse("1d")));
     }
 
     @Test
@@ -191,11 +277,21 @@ class PluginTest {
         save.add("revision", state.get("revision"));
         save.add("defaultRank", state.get("defaultRank"));
         save.add("ranks", state.get("ranks"));
-        save.add("players", new JsonObject());
+        JsonObject change = new JsonObject();
+        change.addProperty("rank", "vip");
+        change.addProperty("length", "soon");
+        change.addProperty("reason", "Won a contest");
+        JsonObject changes = new JsonObject();
+        changes.add(steve.getUniqueId().toString(), change);
+        save.add("players", changes);
         save.getAsJsonArray("ranks").forEach(r -> r.getAsJsonObject().getAsJsonObject("permissions")
                 .addProperty("ess.fly", true));
 
+        assertEquals(400, call(token, "/api/save", save.toString()).statusCode());
+        change.addProperty("length", "30d");
         assertEquals(200, call(token, "/api/save", save.toString()).statusCode());
+        assertEquals("Won a contest", entry().grant().reason());
+        assertEquals(29, entry().grant().left().toDays());
         assertTrue(steve.hasPermission("ess.fly"));
         // Sending the same page again is now out of date.
         assertEquals(409, call(token, "/api/save", save.toString()).statusCode());

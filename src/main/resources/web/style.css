@@ -63,7 +63,7 @@ section { background: var(--panel); border: 1px solid var(--line); border-radius
 .perm-list li { display: flex; align-items: center; gap: .6rem; padding: .4rem 0; border-top: 1px solid var(--line); }
 .perm-list .node { flex: 1; min-width: 0; }
 .perm-list code { font-family: Consolas, ui-monospace, monospace; overflow-wrap: anywhere; }
-.perm-list .description { display: block; font-size: .85rem; color: var(--muted); }
+.perm-list .description, .player .description { display: block; font-size: .85rem; color: var(--muted); }
 .state { width: 5.5rem; font-weight: 600; color: var(--accent); }
 .state.deny { color: var(--deny); }
 .empty { padding: .75rem 0; color: var(--muted); }
@@ -71,8 +71,10 @@ section { background: var(--panel); border: 1px solid var(--line); border-radius
 .players-view { max-width: 46rem; margin: 0 auto; }
 .players-view input { width: 100%; }
 #player-list { margin-top: 1rem; }
-.player { display: flex; align-items: center; gap: 1rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
-.player span { flex: 1; overflow-wrap: anywhere; }
+.player { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.player .who { flex: 1; min-width: 8rem; overflow-wrap: anywhere; }
+.player .grant { flex-basis: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; padding-bottom: .4rem; }
+.player .grant label { display: grid; gap: .25rem; }
 
 footer { position: fixed; inset: auto 0 0 0; display: flex; align-items: center; justify-content: flex-end; gap: .6rem; padding: .75rem 1.25rem; background: var(--panel); border-top: 1px solid var(--line); }
 footer span { flex: 1; }

@@ -11,6 +11,9 @@ public final class EditorPreview {
         RankForgePlugin plugin = MockBukkit.load(RankForgePlugin.class);
         server.addPlayer("Steve");
         server.addPlayer("Alex");
+        plugin.web().stop();
+        plugin.getConfig().set("web.port", 8767);
+        plugin.web().start();
         plugin.web().sendLink(Bukkit.getConsoleSender());
         System.out.println(server.getConsoleSender().nextMessage());
         while (true) {

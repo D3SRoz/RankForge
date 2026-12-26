@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -17,6 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.Material;
@@ -26,8 +29,40 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 /** Holds ranks and player assignments, backed by ranks.yml and players.yml. Main thread only. */
 public final class RankStore {
-    /** What we know about a player. A null rank means the default rank. */
-    public record PlayerEntry(String name, String rank) {}
+    /** One time a rank was given. {@code until} is 0 for a permanent rank. */
+    public record Grant(String rank, long until, String reason, String by, long at) {
+        public boolean temporary() {
+            return until != 0;
+        }
+
+        boolean expired(long now) {
+            return temporary() && until <= now;
+        }
+
+        public Duration left() {
+            return Duration.ofMillis(Math.max(0, until - System.currentTimeMillis()));
+        }
+    }
+
+    /**
+     * What we know about a player. The first grant is their rank now, and the rest are what
+     * they go back to as temporary ones end. No grants means the default rank.
+     */
+    public record PlayerEntry(String name, List<Grant> grants) {
+        public Grant grant() {
+            return grants.isEmpty() ? null : grants.getFirst();
+        }
+
+        public String rank() {
+            return grants.isEmpty() ? null : grants.getFirst().rank();
+        }
+
+        private PlayerEntry keep(Predicate<Grant> test) {
+            return grants.stream().allMatch(test) ? this : new PlayerEntry(name, grants.stream().filter(test).toList());
+        }
+    }
+
+    public static final int MAX_REASON = 100;
 
     private final Path ranksFile;
     private final Path playersFile;
@@ -84,13 +119,15 @@ public final class RankStore {
             for (String key : yaml.getKeys(false)) {
                 try {
                     newPlayers.put(UUID.fromString(key),
-                            new PlayerEntry(yaml.getString(key + ".name", key), yaml.getString(key + ".rank")));
+                            new PlayerEntry(yaml.getString(key + ".name", key), readGrants(yaml, key)));
                 } catch (IllegalArgumentException e) {
                     throw new InvalidConfigurationException("players.yml: '" + key + "' is not a player UUID");
                 }
             }
         }
 
+        long now = System.currentTimeMillis();
+        newPlayers.replaceAll((id, p) -> p.keep(g -> !g.expired(now)));
         ranks = newRanks;
         players = newPlayers;
         defaultRank = newDefault;
@@ -101,6 +138,27 @@ public final class RankStore {
             revision++;
             onChange.run();
         }
+    }
+
+    private static List<Grant> readGrants(YamlConfiguration yaml, String player) {
+        List<Grant> grants = new ArrayList<>();
+        for (Map<?, ?> entry : yaml.getMapList(player + ".grants")) {
+            if (entry.get("rank") != null) {
+                grants.add(new Grant(entry.get("rank").toString(), number(entry.get("until")), text(entry.get("reason")),
+                        text(entry.get("by")), number(entry.get("at"))));
+            }
+        }
+        // Versions before 1.2 saved only the rank.
+        String old = yaml.getString(player + ".rank");
+        return grants.isEmpty() && old != null ? List.of(new Grant(old, 0, "", "", 0)) : List.copyOf(grants);
+    }
+
+    private static long number(Object value) {
+        return value instanceof Number number ? number.longValue() : 0;
+    }
+
+    private static String text(Object value) {
+        return value == null ? "" : value.toString();
     }
 
     private static YamlConfiguration read(Path file) throws IOException, InvalidConfigurationException {
@@ -161,8 +219,7 @@ public final class RankStore {
     /** Drops references to ranks that no longer exist. */
     private void tidy() {
         ranks.values().forEach(r -> r.parents.removeIf(p -> !ranks.containsKey(p)));
-        players.replaceAll((id, p) -> p.rank() != null && !ranks.containsKey(p.rank())
-                ? new PlayerEntry(p.name(), null) : p);
+        players.replaceAll((id, p) -> p.keep(g -> ranks.containsKey(g.rank())));
     }
 
     private void saveRanks() {
@@ -185,7 +242,15 @@ public final class RankStore {
         YamlConfiguration yaml = new YamlConfiguration();
         players.forEach((id, player) -> {
             yaml.set(id + ".name", player.name());
-            yaml.set(id + ".rank", player.rank());
+            yaml.set(id + ".grants", player.grants().stream().map(g -> {
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("rank", g.rank());
+                entry.put("until", g.until());
+                entry.put("reason", g.reason());
+                entry.put("by", g.by());
+                entry.put("at", g.at());
+                return entry;
+            }).toList());
         });
         write(playersFile, yaml.saveToString());
     }
@@ -271,8 +336,54 @@ public final class RankStore {
         return rank == null ? defaultRank() : rank;
     }
 
-    public void assign(UUID player, String name, String rank) {
-        players.put(player, new PlayerEntry(name, rank));
+    /**
+     * Gives a player a rank. A temporary rank sits on top of the one they have, which comes
+     * back when it ends; a permanent one replaces everything.
+     *
+     * @param length zero for a permanent rank
+     */
+    public void grant(UUID player, String name, String rank, Duration length, String reason, String by) {
+        long now = System.currentTimeMillis();
+        List<Grant> grants = new ArrayList<>();
+        grants.add(new Grant(rank, length.isZero() ? 0 : now + length.toMillis(), reason, by, now));
+        PlayerEntry old = players.get(player);
+        if (!length.isZero() && old != null && old.grant() != null) {
+            // Giving the same rank again changes its length instead of stacking up.
+            grants.addAll(old.rank().equals(rank) ? old.grants().subList(1, old.grants().size()) : old.grants());
+        }
+        players.put(player, new PlayerEntry(name, List.copyOf(grants)));
+    }
+
+    /** Puts a player on the default rank. */
+    public void clear(UUID player) {
+        players.computeIfPresent(player, (id, p) -> new PlayerEntry(p.name(), List.of()));
+    }
+
+    /** Takes away a player's current rank, leaving them with the one they had before, if it was temporary. */
+    public void takeCurrent(UUID player) {
+        players.computeIfPresent(player, (id, p) -> p.grants().isEmpty() ? p
+                : new PlayerEntry(p.name(), List.copyOf(p.grants().subList(1, p.grants().size()))));
+    }
+
+    /** Ends temporary ranks that have run out. Returns the players whose rank changed, with the rank they lost. */
+    public Map<UUID, String> expire(long now) {
+        Map<UUID, String> ended = new HashMap<>();
+        boolean changed = false;
+        for (Map.Entry<UUID, PlayerEntry> entry : players.entrySet()) {
+            PlayerEntry before = entry.getValue();
+            PlayerEntry after = before.keep(g -> !g.expired(now));
+            if (after != before) {
+                changed = true;
+                entry.setValue(after);
+                if (before.grant().expired(now)) {
+                    ended.put(entry.getKey(), before.rank());
+                }
+            }
+        }
+        if (changed) {
+            commit();
+        }
+        return ended;
     }
 
     public Map<UUID, PlayerEntry> players() {
@@ -287,7 +398,7 @@ public final class RankStore {
     public void seen(UUID id, String name) {
         PlayerEntry old = players.get(id);
         if (old == null || !old.name().equals(name)) {
-            players.put(id, new PlayerEntry(name, old == null ? null : old.rank()));
+            players.put(id, new PlayerEntry(name, old == null ? List.of() : old.grants()));
             savePlayers();
         }
     }

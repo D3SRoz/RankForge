@@ -1,5 +1,6 @@
 package dev.rankforge;
 
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -70,8 +71,8 @@ final class VaultHook {
                     id = cached.getUniqueId();
                 }
             }
-            store.assign(id, store.player(id) != null ? store.player(id).name() : name, rank);
-            store.commit();
+            players.grant(id, store.player(id) != null ? store.player(id).name() : name, rank, Duration.ZERO, "",
+                    "another plugin");
             return true;
         }
 
@@ -177,12 +178,20 @@ final class VaultHook {
             return assign(player, wanted.id());
         }
 
-        /** Puts the player back on the default rank, if this is the rank they have. */
+        /** Takes the rank away if it is the one they have now, leaving any rank under a temporary one. */
         @Override
         public boolean playerRemoveGroup(String world, String player, String group) {
             RankView.Entry current = rankOf(player);
-            return current.id().equals(group.toLowerCase(Locale.ROOT)) && !current.id().equals(view().defaultRank())
-                    && canChange() && assign(player, null);
+            if (!current.id().equals(group.toLowerCase(Locale.ROOT)) || current.id().equals(view().defaultRank())
+                    || !canChange()) {
+                return false;
+            }
+            Player online = Bukkit.getPlayerExact(player);
+            UUID id = online != null ? online.getUniqueId() : view().names().get(player.toLowerCase(Locale.ROOT));
+            store.takeCurrent(id);
+            store.commit();
+            players.announce(id);
+            return true;
         }
 
         @Override

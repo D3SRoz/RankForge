@@ -57,7 +57,7 @@ public final class WebEditor {
     public WebEditor(RankForgePlugin plugin, RankStore store, PlayerService players) {
         this.plugin = plugin;
         this.players = players;
-        this.api = new EditorApi(store);
+        this.api = new EditorApi(store, players);
     }
 
     public void start() {
@@ -186,7 +186,7 @@ public final class WebEditor {
             return error(400, "The request could not be read.");
         }
         return onServer(token, session -> {
-            api.save(save);
+            api.save(save, session.userName());
             plugin.getLogger().info(session.userName() + " saved rank changes from the web editor");
             return api.state(session);
         });
