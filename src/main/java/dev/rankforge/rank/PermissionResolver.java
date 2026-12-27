@@ -1,4 +1,4 @@
-package dev.rankforge;
+package dev.rankforge.rank;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -24,16 +25,16 @@ public final class PermissionResolver {
     }
 
     private static void collect(Rank rank, Function<String, Rank> lookup, Set<String> path, Map<String, Boolean> out) {
-        if (!path.add(rank.id)) {
+        if (!path.add(rank.id())) {
             return;
         }
-        rank.parents.stream()
+        rank.parents().stream()
                 .map(lookup)
-                .filter(p -> p != null)
+                .filter(Objects::nonNull)
                 .sorted(Comparator.comparingInt(Rank::weight))
                 .forEach(p -> collect(p, lookup, path, out));
-        path.remove(rank.id);
-        out.putAll(rank.permissions);
+        path.remove(rank.id());
+        out.putAll(rank.permissions());
     }
 
     /**

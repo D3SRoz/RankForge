@@ -4,6 +4,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -18,7 +19,7 @@ final class WebSessions {
     /** Makes a new token and ends the user's previous one. */
     String create(UUID user, String userName, Duration length) {
         long now = System.currentTimeMillis();
-        sessions.values().removeIf(s -> s.expiresAt() <= now || java.util.Objects.equals(s.user(), user));
+        sessions.values().removeIf(s -> s.expiresAt() <= now || Objects.equals(s.user(), user));
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);

@@ -1,4 +1,4 @@
-package dev.rankforge;
+package dev.rankforge.rank;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -46,17 +46,17 @@ class PermissionResolverTest {
     @Test
     void ownRulesBeatParentsAndHeavierParentsWin() {
         Rank light = new Rank("light");
-        light.weight(1);
-        light.permissions.putAll(Map.of("a", true, "b", true));
+        light.setWeight(1);
+        light.permissions().putAll(Map.of("a", true, "b", true));
         Rank heavy = new Rank("heavy");
-        heavy.weight(2);
-        heavy.permissions.putAll(Map.of("a", false, "b", false));
+        heavy.setWeight(2);
+        heavy.permissions().putAll(Map.of("a", false, "b", false));
         Rank child = new Rank("child");
-        child.parents.add("heavy");
-        child.parents.add("light");
-        child.permissions.put("b", true);
+        child.parents().add("heavy");
+        child.parents().add("light");
+        child.permissions().put("b", true);
         // A loop, which only a hand-edited file can contain, must not hang.
-        light.parents.add("child");
+        light.parents().add("child");
 
         var out = PermissionResolver.inherited(child, Map.of("light", light, "heavy", heavy, "child", child)::get);
         assertEquals(false, out.get("a"));

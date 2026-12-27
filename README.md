@@ -93,3 +93,19 @@ RankForge does not handle money. Vault needs a separate economy plugin for that.
 
 `gradlew build` compiles the plugin and runs the tests. `gradlew previewEditor` runs the web editor without a
 Minecraft server. Both need Java 21.
+
+## Project layout
+
+The code is in `src/main/java/dev/rankforge`:
+
+| Package | What it does |
+| --- | --- |
+| `rank` | Ranks, who has them, how permissions combine, and saving to disk |
+| `player` | Gives online players their permissions, prefixes and chat format |
+| `command` | The `/rank` command and its suggestions |
+| `gui` | The in-game menus |
+| `web` | The web editor's server; its page is in `src/main/resources/web` |
+| `vault` | The connection to Vault |
+| `util` | Text colours and lengths of time |
+
+`RankForgePlugin` starts everything and connects the parts.

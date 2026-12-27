@@ -1,17 +1,30 @@
 package dev.rankforge;
 
+import dev.rankforge.command.RankCommand;
+import dev.rankforge.command.RankTabCompleter;
 import dev.rankforge.gui.ChatPrompt;
+import dev.rankforge.gui.MainMenu;
 import dev.rankforge.gui.Menu;
-import dev.rankforge.gui.Menus;
+import dev.rankforge.gui.MenuListener;
+import dev.rankforge.player.PlayerListener;
+import dev.rankforge.player.PlayerService;
+import dev.rankforge.rank.RankStore;
+import dev.rankforge.vault.VaultHook;
 import dev.rankforge.web.WebEditor;
 import java.io.IOException;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 
+/** Creates the parts of the plugin and connects them to each other and to the server. */
 public class RankForgePlugin extends JavaPlugin {
+    /** The permission needed to manage ranks. */
     public static final String ADMIN = "rankforge.admin";
+
+    private static final long TICKS_PER_SECOND = 20;
 
     private RankStore store;
     private PlayerService players;
@@ -35,21 +48,16 @@ public class RankForgePlugin extends JavaPlugin {
 
         players = new PlayerService(this, store);
         store.onChange(players::refreshAll);
-        ChatPrompt prompt = new ChatPrompt(this);
         web = new WebEditor(this, store, players);
-        Menus menus = new Menus(store, players, prompt, web);
 
-        Bukkit.getPluginManager().registerEvents(players, this);
-        Bukkit.getPluginManager().registerEvents(prompt, this);
-        Bukkit.getPluginManager().registerEvents(new Menu.Clicks(), this);
-        RankCommand command = new RankCommand(this, store, players, menus, web);
-        getCommand("rank").setExecutor(command);
-        getCommand("rank").setTabCompleter(command);
+        ChatPrompt prompt = new ChatPrompt(this);
+        registerListeners(prompt);
+        registerCommand(new MainMenu(store, players, prompt, web));
 
         web.start();
         Bukkit.getOnlinePlayers().forEach(p -> store.seen(p.getUniqueId(), p.getName()));
         players.refreshAll();
-        Bukkit.getScheduler().runTaskTimer(this, players::expire, 20, 20);
+        Bukkit.getScheduler().runTaskTimer(this, players::expire, TICKS_PER_SECOND, TICKS_PER_SECOND);
         // VaultHook uses Vault classes, so it must not be touched when Vault is missing.
         if (Bukkit.getPluginManager().getPlugin("Vault") != null) {
             VaultHook.register(this, store, players);
@@ -82,10 +90,7 @@ public class RankForgePlugin extends JavaPlugin {
         players.refreshAll();
     }
 
-    private void readConfig() {
-        chatFormat = getConfig().getBoolean("chat.enabled") ? getConfig().getString("chat.format") : null;
-    }
-
+    /** The MiniMessage chat format, or null if another plugin formats chat. Safe from any thread. */
     public String chatFormat() {
         return chatFormat;
     }
@@ -96,5 +101,22 @@ public class RankForgePlugin extends JavaPlugin {
 
     public WebEditor web() {
         return web;
+    }
+
+    private void readConfig() {
+        chatFormat = getConfig().getBoolean("chat.enabled") ? getConfig().getString("chat.format") : null;
+    }
+
+    private void registerListeners(ChatPrompt prompt) {
+        PluginManager manager = Bukkit.getPluginManager();
+        manager.registerEvents(new PlayerListener(this, store, players), this);
+        manager.registerEvents(prompt, this);
+        manager.registerEvents(new MenuListener(), this);
+    }
+
+    private void registerCommand(MainMenu menu) {
+        PluginCommand command = getCommand("rank");
+        command.setExecutor(new RankCommand(this, store, players, menu, web));
+        command.setTabCompleter(new RankTabCompleter(store));
     }
 }

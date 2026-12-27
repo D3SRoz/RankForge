@@ -1,7 +1,7 @@
 package dev.rankforge.gui;
 
 import dev.rankforge.RankForgePlugin;
-import dev.rankforge.Text;
+import dev.rankforge.util.Text;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import java.util.Map;
 import java.util.UUID;

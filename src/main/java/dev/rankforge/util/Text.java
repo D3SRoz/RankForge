@@ -1,4 +1,4 @@
-package dev.rankforge;
+package dev.rankforge.util;
 
 import java.util.regex.Pattern;
 import net.kyori.adventure.text.Component;
@@ -7,6 +7,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 
+/** Turns configured text into chat components, and colours the plugin's own messages. */
 public final class Text {
     private static final Pattern TAG = Pattern.compile("<[a-zA-Z#/!][^<>]*>");
     private static final Pattern LEGACY = Pattern.compile("(?i)[&\u00a7][0-9a-fk-or#]");

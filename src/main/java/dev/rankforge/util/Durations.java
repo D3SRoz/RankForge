@@ -1,4 +1,4 @@
-package dev.rankforge;
+package dev.rankforge.util;
 
 import java.time.Duration;
 import java.util.ArrayList;

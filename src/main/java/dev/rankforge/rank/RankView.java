@@ -1,5 +1,6 @@
-package dev.rankforge;
+package dev.rankforge.rank;
 
+import dev.rankforge.util.Text;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -19,15 +20,16 @@ public record RankView(Map<String, Entry> ranks, List<String> order, String defa
      */
     public record Entry(String id, String prefix, Set<String> groups, Map<String, Boolean> permissions) {}
 
-    static RankView of(RankStore store, Map<String, Map<String, Boolean>> registered) {
+    /** @param registered every registered permission and its children */
+    public static RankView of(RankStore store, Map<String, Map<String, Boolean>> registered) {
         Map<String, Entry> ranks = new HashMap<>();
         List<String> order = new ArrayList<>();
         for (Rank rank : store.ranks()) {
             Set<String> groups = new LinkedHashSet<>();
             collect(rank, store, groups);
-            ranks.put(rank.id, new Entry(rank.id, Text.toLegacy(rank.prefix), groups, PermissionResolver.expand(
+            ranks.put(rank.id(), new Entry(rank.id(), Text.toLegacy(rank.prefix()), groups, PermissionResolver.expand(
                     PermissionResolver.inherited(rank, store::rank), registered)));
-            order.add(rank.id);
+            order.add(rank.id());
         }
         Map<UUID, String> assigned = new HashMap<>();
         Map<String, UUID> names = new HashMap<>();
@@ -37,12 +39,12 @@ public record RankView(Map<String, Entry> ranks, List<String> order, String defa
             }
             names.put(player.name().toLowerCase(Locale.ROOT), id);
         });
-        return new RankView(ranks, order, store.defaultRank().id, assigned, names);
+        return new RankView(ranks, order, store.defaultRank().id(), assigned, names);
     }
 
     private static void collect(Rank rank, RankStore store, Set<String> groups) {
-        if (rank != null && groups.add(rank.id)) {
-            rank.parents.forEach(p -> collect(store.rank(p), store, groups));
+        if (rank != null && groups.add(rank.id())) {
+            rank.parents().forEach(p -> collect(store.rank(p), store, groups));
         }
     }
 
